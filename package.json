@@ -1,0 +1,24 @@
+{
+  "name": "commerceflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Enterprise modular monolith commerce platform for HLD/LLD mastery",
+  "packageManager": "pnpm@9.12.3",
+  "scripts": {
+    "dev:server": "pnpm --filter @commerceflow/server dev",
+    "dev:client": "pnpm --filter @commerceflow/client dev",
+    "build:shared": "pnpm --filter @commerceflow/shared build",
+    "build:server": "pnpm --filter @commerceflow/server build",
+    "build:client": "pnpm --filter @commerceflow/client build",
+    "build": "pnpm --filter @commerceflow/shared build && pnpm --filter @commerceflow/server build && pnpm --filter @commerceflow/client build",
+    "typecheck": "pnpm -r exec tsc --noEmit",
+    "clean": "pnpm -r exec rm -rf dist node_modules"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

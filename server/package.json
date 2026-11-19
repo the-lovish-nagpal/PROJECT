@@ -1,0 +1,18 @@
+{
+  "name": "@commerceflow/server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend modular monolith Express API for CommerceFlow",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@commerceflow/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

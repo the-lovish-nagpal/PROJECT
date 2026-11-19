@@ -1,0 +1,16 @@
+{
+  "name": "@commerceflow/shared",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared types, constants, and validation contracts for CommerceFlow",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}
