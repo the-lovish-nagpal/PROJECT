@@ -1,0 +1,41 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express, { Express } from 'express';
+import helmet from 'helmet';
+import { env } from './config/env.js';
+import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { requestIdMiddleware } from './middleware/request-id.js';
+import { requestLoggerMiddleware } from './middleware/request-logger.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { healthRoutes } from './modules/health/health.routes.js';
+
+export function createApp(): Express {
+  const app = express();
+
+  // Security headers and cross-origin rules
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: env.CLIENT_URL,
+      credentials: true,
+    })
+  );
+
+  // Body & cookie parsing with explicit size limit to prevent payload-flooding DoS
+  app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser());
+
+  // Attach correlation ID and structured HTTP logger before routes
+  app.use(requestIdMiddleware);
+  app.use(requestLoggerMiddleware);
+
+  // Mount module routes
+  app.use(`${env.API_PREFIX}/health`, healthRoutes);
+  app.use(`${env.API_PREFIX}/auth`, authRoutes);
+
+  // 404 + centralized error handler (must be registered last)
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

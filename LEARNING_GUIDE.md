@@ -28,6 +28,8 @@
 - **Go micro-step by micro-step** — One concept, one file, one decision at a time. Never dump 10 files at once.
 - **Ask questions** — If a design decision has trade-offs, present them and let the user decide.
 - **Target senior-level depth** — Explain trade-offs, failure modes, alternatives, and production concerns. No beginner hand-holding.
+- **Keep answers short & to the point** — Concise explanations without fluff.
+- **Commit & Push reminder after every change** — At the end of every micro-step, always provide the exact `git add`, `git commit`, and `git push` commands for the user to run manually (with a clean conventional commit message).
 
 ### 📋 Workflow Template
 
