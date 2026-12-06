@@ -8,6 +8,8 @@ import { requestIdMiddleware } from './middleware/request-id.js';
 import { requestLoggerMiddleware } from './middleware/request-logger.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import { inventoryRoutes } from './modules/inventory/inventory.routes.js';
+import { productRoutes } from './modules/product/product.routes.js';
 
 export function createApp(): Express {
   const app = express();
@@ -32,6 +34,8 @@ export function createApp(): Express {
   // Mount module routes
   app.use(`${env.API_PREFIX}/health`, healthRoutes);
   app.use(`${env.API_PREFIX}/auth`, authRoutes);
+  app.use(`${env.API_PREFIX}/products`, productRoutes);
+  app.use(`${env.API_PREFIX}/inventory`, inventoryRoutes);
 
   // 404 + centralized error handler (must be registered last)
   app.use(notFoundHandler);
