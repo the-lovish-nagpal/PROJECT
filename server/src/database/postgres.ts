@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { runPostgresMigrations } from './postgres-migrate.js';
 
 export const pgPool = new Pool({
   connectionString: env.DATABASE_URL,
@@ -16,6 +17,7 @@ pgPool.on('error', (err) => {
 export async function connectPostgres() {
   await pgPool.query('SELECT 1');
   logger.info('Connected to PostgreSQL');
+  await runPostgresMigrations();
 }
 
 export async function disconnectPostgres() {

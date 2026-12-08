@@ -27,6 +27,10 @@ const envSchema = z.object({
     .default('dev_refresh_secret_must_be_at_least_32_characters_long'),
   JWT_ACCESS_EXPIRES_SECONDS: z.coerce.number().int().positive().default(900),
   JWT_REFRESH_EXPIRES_SECONDS: z.coerce.number().int().positive().default(604800),
+  PAYMENT_SIGNING_SECRET: z
+    .string()
+    .min(16)
+    .default('dev_payment_hmac_secret_change_in_production'),
 });
 
 const parsed = envSchema.safeParse(process.env);

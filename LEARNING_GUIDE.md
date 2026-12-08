@@ -30,6 +30,7 @@
 - **Target senior-level depth** — Explain trade-offs, failure modes, alternatives, and production concerns. No beginner hand-holding.
 - **Keep answers short & to the point** — Concise explanations without fluff.
 - **Postman + Database Visualization on every feature** — Provide step-by-step Postman requests (URL, headers, body, cookies) AND exact DB inspection commands (`mongosh`, `psql`, `redis-cli`) so the user can visually see every DB entry created, updated, or deleted.
+- **Keep `FLOW_DIAGRAMS.md` updated** — For every new feature or flow built, add/update a clear visual flow diagram in `FLOW_DIAGRAMS.md` showing the Request sent, Response returned, and exact DB fields created/changed at every step.
 - **Commit & Push reminder after every change** — At the end of every micro-step, always provide the exact `git add`, `git commit`, and `git push` commands for the user to run manually (with a clean conventional commit message).
 
 ### 📋 Workflow Template

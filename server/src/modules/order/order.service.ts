@@ -180,4 +180,90 @@ export const orderService = {
       await session.endSession();
     }
   },
+
+  async markPaymentPending(orderId: string, actorId: string) {
+    const order = await Order.findById(orderId);
+    if (!order) {
+      throw AppError.notFound('Order not found');
+    }
+    if (order.status === 'payment_pending') {
+      return order;
+    }
+
+    assertOrderTransition(order.status, 'payment_pending');
+    order.status = 'payment_pending';
+    order.statusHistory.push({
+      status: 'payment_pending',
+      timestamp: new Date(),
+      actor: actorId,
+      reason: 'Payment initiated',
+    });
+    await order.save();
+    return order;
+  },
+
+  async markPaid(orderId: string, providerPaymentId: string) {
+    const session = await mongoose.startSession();
+    try {
+      let updatedOrder: IOrder | undefined;
+
+      await session.withTransaction(async () => {
+        const order = await Order.findById(orderId).session(session);
+        if (!order) {
+          throw AppError.notFound('Order not found');
+        }
+        if (order.status === 'paid') {
+          updatedOrder = order;
+          return;
+        }
+
+        assertOrderTransition(order.status, 'paid');
+
+        // Confirm reserved stock (removes held units from `reserved`)
+        for (const item of order.items) {
+          await inventoryService.confirmReservedStock(
+            item.productId.toString(),
+            item.quantity,
+            session
+          );
+        }
+
+        order.status = 'paid';
+        order.statusHistory.push({
+          status: 'paid',
+          timestamp: new Date(),
+          actor: 'system',
+          reason: `Payment captured (${providerPaymentId})`,
+        });
+
+        await order.save({ session });
+        updatedOrder = order;
+      });
+
+      return updatedOrder!;
+    } finally {
+      await session.endSession();
+    }
+  },
+
+  async markRefunded(orderId: string, actorId: string, reason: string) {
+    const order = await Order.findById(orderId);
+    if (!order) {
+      throw AppError.notFound('Order not found');
+    }
+    if (order.status === 'refunded') {
+      return order;
+    }
+
+    assertOrderTransition(order.status, 'refunded');
+    order.status = 'refunded';
+    order.statusHistory.push({
+      status: 'refunded',
+      timestamp: new Date(),
+      actor: actorId,
+      reason,
+    });
+    await order.save();
+    return order;
+  },
 };
