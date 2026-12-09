@@ -18,7 +18,12 @@ export interface OrderStatusEntry {
 export interface IOrder extends Document {
   userId: Types.ObjectId;
   items: OrderItemSnapshot[];
+  subtotalPaise?: number;
+  discountPaise?: number;
+  taxPaise?: number;
+  shippingPaise?: number;
   totalPaise: number;
+  couponCode?: string;
   status: OrderStatus;
   statusHistory: OrderStatusEntry[];
   shippingAddress: {
@@ -57,7 +62,12 @@ const orderSchema = new Schema<IOrder>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     items: { type: [orderItemSchema], required: true },
+    subtotalPaise: { type: Number, min: 0 },
+    discountPaise: { type: Number, min: 0, default: 0 },
+    taxPaise: { type: Number, min: 0, default: 0 },
+    shippingPaise: { type: Number, min: 0, default: 0 },
     totalPaise: { type: Number, required: true, min: 1 },
+    couponCode: { type: String, uppercase: true, trim: true },
     status: { type: String, enum: ORDER_STATUS, default: 'pending', index: true },
     statusHistory: { type: [statusHistorySchema], default: [] },
     shippingAddress: {

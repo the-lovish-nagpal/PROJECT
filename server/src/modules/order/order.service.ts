@@ -2,14 +2,17 @@ import { createHash } from 'node:crypto';
 import { OrderStatus, UserRole } from '@commerceflow/shared';
 import mongoose from 'mongoose';
 import { AppError } from '../../utils/api-error.js';
+import { cartService } from '../cart/cart.service.js';
+import { calculateOrderPricing } from '../cart/pricing.js';
+import { couponService } from '../coupon/coupon.service.js';
 import { inventoryService } from '../inventory/inventory.service.js';
 import { Product } from '../product/product.model.js';
 import { IOrder, Order, OrderItemSnapshot } from './order.model.js';
 import { assertOrderTransition } from './order.state-machine.js';
-import type { CreateOrderInput } from './order.validation.js';
+import type { CheckoutFromCartInput, CreateOrderInput } from './order.validation.js';
 
-function hashPayload(input: CreateOrderInput): string {
-  return createHash('sha256').update(JSON.stringify(input)).digest('hex');
+function hashPayload(payload: unknown): string {
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
 
 // Merge duplicate product lines and sort by productId to prevent lock-order deadlocks
@@ -23,78 +26,145 @@ function normalizeItems(items: CreateOrderInput['items']) {
     .map(([productId, quantity]) => ({ productId, quantity }));
 }
 
+async function checkIdempotency(userId: string, idempotencyKey: string, requestHash: string) {
+  const existing = await Order.findOne({ userId, idempotencyKey }).lean();
+  if (!existing) return null;
+
+  if (existing.requestHash !== requestHash) {
+    throw AppError.conflict('Idempotency-Key was already used with a different order payload');
+  }
+  return existing;
+}
+
+async function executeOrderTransaction(params: {
+  userId: string;
+  items: CreateOrderInput['items'];
+  shippingAddress: CreateOrderInput['shippingAddress'];
+  couponCode?: string;
+  idempotencyKey?: string;
+  requestHash?: string;
+}) {
+  const itemsToReserve = normalizeItems(params.items);
+  const session = await mongoose.startSession();
+
+  try {
+    let createdOrder: IOrder | undefined;
+
+    await session.withTransaction(async () => {
+      const snapshots: OrderItemSnapshot[] = [];
+      let subtotalPaise = 0;
+
+      for (const item of itemsToReserve) {
+        const product = await Product.findById(item.productId).session(session).lean();
+        if (!product || !product.isActive) {
+          throw AppError.notFound(`Product ${item.productId} not found or inactive`);
+        }
+
+        await inventoryService.reserveStock(item.productId, item.quantity, session);
+
+        snapshots.push({
+          productId: product._id,
+          name: product.name,
+          pricePaise: product.pricePaise,
+          quantity: item.quantity,
+        });
+        subtotalPaise += product.pricePaise * item.quantity;
+      }
+
+      let claimedCoupon: { code: string; discountPaise: number } | undefined;
+      if (params.couponCode) {
+        claimedCoupon = await couponService.claimCoupon(
+          params.couponCode,
+          subtotalPaise,
+          session
+        );
+      }
+
+      const pricing = calculateOrderPricing(subtotalPaise, claimedCoupon?.discountPaise ?? 0);
+
+      const [order] = await Order.create(
+        [
+          {
+            userId: params.userId,
+            items: snapshots,
+            subtotalPaise: pricing.subtotalPaise,
+            discountPaise: pricing.discountPaise,
+            taxPaise: pricing.taxPaise,
+            shippingPaise: pricing.shippingPaise,
+            totalPaise: pricing.totalPaise,
+            ...(claimedCoupon ? { couponCode: claimedCoupon.code } : {}),
+            status: 'pending',
+            statusHistory: [
+              {
+                status: 'pending',
+                timestamp: new Date(),
+                actor: params.userId,
+                reason: 'Order placed and inventory reserved',
+              },
+            ],
+            shippingAddress: params.shippingAddress,
+            ...(params.idempotencyKey
+              ? { idempotencyKey: params.idempotencyKey, requestHash: params.requestHash }
+              : {}),
+          },
+        ],
+        { session }
+      );
+
+      createdOrder = order;
+    });
+
+    return { order: createdOrder!, replayed: false };
+  } finally {
+    await session.endSession();
+  }
+}
+
 export const orderService = {
   async createOrder(userId: string, input: CreateOrderInput, idempotencyKey?: string) {
     const requestHash = idempotencyKey ? hashPayload(input) : undefined;
-
-    if (idempotencyKey) {
-      const existing = await Order.findOne({ userId, idempotencyKey }).lean();
-      if (existing) {
-        if (existing.requestHash !== requestHash) {
-          throw AppError.conflict(
-            'Idempotency-Key was already used with a different order payload'
-          );
-        }
-        return { order: existing, replayed: true };
-      }
+    if (idempotencyKey && requestHash) {
+      const existing = await checkIdempotency(userId, idempotencyKey, requestHash);
+      if (existing) return { order: existing, replayed: true };
     }
 
-    const itemsToReserve = normalizeItems(input.items);
-    const session = await mongoose.startSession();
+    return executeOrderTransaction({
+      userId,
+      items: input.items,
+      shippingAddress: input.shippingAddress,
+      couponCode: input.couponCode,
+      idempotencyKey,
+      requestHash,
+    });
+  },
 
-    try {
-      let createdOrder: IOrder | undefined;
+  async checkoutFromCart(userId: string, input: CheckoutFromCartInput, idempotencyKey?: string) {
+    const requestHash = idempotencyKey
+      ? hashPayload({ fromCart: true, ...input })
+      : undefined;
 
-      await session.withTransaction(async () => {
-        const snapshots: OrderItemSnapshot[] = [];
-        let totalPaise = 0;
-
-        for (const item of itemsToReserve) {
-          const product = await Product.findById(item.productId).session(session).lean();
-          if (!product || !product.isActive) {
-            throw AppError.notFound(`Product ${item.productId} not found or inactive`);
-          }
-
-          await inventoryService.reserveStock(item.productId, item.quantity, session);
-
-          snapshots.push({
-            productId: product._id,
-            name: product.name,
-            pricePaise: product.pricePaise,
-            quantity: item.quantity,
-          });
-          totalPaise += product.pricePaise * item.quantity;
-        }
-
-        const [order] = await Order.create(
-          [
-            {
-              userId,
-              items: snapshots,
-              totalPaise,
-              status: 'pending',
-              statusHistory: [
-                {
-                  status: 'pending',
-                  timestamp: new Date(),
-                  actor: userId,
-                  reason: 'Order placed and inventory reserved',
-                },
-              ],
-              shippingAddress: input.shippingAddress,
-              ...(idempotencyKey ? { idempotencyKey, requestHash } : {}),
-            },
-          ],
-          { session }
-        );
-
-        createdOrder = order;
-      });
-
-      return { order: createdOrder!, replayed: false };
-    } finally {
-      await session.endSession();
+    // Check idempotency BEFORE reading cart (first attempt cleared the Redis cart)
+    if (idempotencyKey && requestHash) {
+      const existing = await checkIdempotency(userId, idempotencyKey, requestHash);
+      if (existing) return { order: existing, replayed: true };
     }
+
+    const rawItems = await cartService.getRawItems(userId);
+    if (rawItems.length === 0) {
+      throw AppError.badRequest('Your cart is empty');
+    }
+
+    const result = await executeOrderTransaction({
+      userId,
+      items: rawItems,
+      shippingAddress: input.shippingAddress,
+      couponCode: input.couponCode,
+      idempotencyKey,
+      requestHash,
+    });
+
+    await cartService.clearCart(userId);
+    return result;
   },
 
   async getMyOrders(userId: string) {

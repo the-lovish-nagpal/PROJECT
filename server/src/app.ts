@@ -7,6 +7,8 @@ import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { requestIdMiddleware } from './middleware/request-id.js';
 import { requestLoggerMiddleware } from './middleware/request-logger.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
+import { cartRoutes } from './modules/cart/cart.routes.js';
+import { couponRoutes } from './modules/coupon/coupon.routes.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { inventoryRoutes } from './modules/inventory/inventory.routes.js';
 import { orderRoutes } from './modules/order/order.routes.js';
@@ -46,6 +48,8 @@ export function createApp(): Express {
   app.use(`${env.API_PREFIX}/auth`, authRoutes);
   app.use(`${env.API_PREFIX}/products`, productRoutes);
   app.use(`${env.API_PREFIX}/inventory`, inventoryRoutes);
+  app.use(`${env.API_PREFIX}/cart`, cartRoutes);
+  app.use(`${env.API_PREFIX}/coupons`, couponRoutes);
   app.use(`${env.API_PREFIX}/orders`, orderRoutes);
   app.use(`${env.API_PREFIX}/payments`, paymentRoutes);
   app.use(`${env.API_PREFIX}/webhooks`, webhookRoutes);

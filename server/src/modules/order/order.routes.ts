@@ -4,6 +4,7 @@ import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { orderController } from './order.controller.js';
 import {
+  checkoutFromCartSchema,
   createOrderSchema,
   orderIdParamSchema,
   updateOrderStatusSchema,
@@ -14,6 +15,7 @@ const router = Router();
 router.use(authenticate);
 
 router.post('/', validate(createOrderSchema), orderController.create);
+router.post('/checkout', validate(checkoutFromCartSchema), orderController.checkoutFromCart);
 router.get('/', orderController.listMine);
 router.get('/:id', validate(orderIdParamSchema), orderController.getById);
 router.post('/:id/cancel', validate(orderIdParamSchema), orderController.cancel);

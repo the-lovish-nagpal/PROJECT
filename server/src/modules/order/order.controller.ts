@@ -16,6 +16,19 @@ export const orderController = {
     sendSuccess(res, { order, replayed }, replayed ? 200 : 201);
   },
 
+  async checkoutFromCart(req: Request, res: Response) {
+    const rawKey = req.header('idempotency-key');
+    const idempotencyKey = rawKey && rawKey.trim().length > 0 ? rawKey.trim() : undefined;
+
+    const { order, replayed } = await orderService.checkoutFromCart(
+      req.user!.id,
+      req.body,
+      idempotencyKey
+    );
+
+    sendSuccess(res, { order, replayed }, replayed ? 200 : 201);
+  },
+
   async listMine(req: Request, res: Response) {
     const orders = await orderService.getMyOrders(req.user!.id);
     sendSuccess(res, { orders });

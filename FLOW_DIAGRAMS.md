@@ -236,3 +236,47 @@ sequenceDiagram
 | **Outbox Poll** | *(background every 3s)* | — | — | `outbox_events`: `status: 'pending' → 'published'`, `attempts +1`, `published_at` | *(none)* |
 | **Dev Sign Helper** | `POST /webhooks/dev-sign` *(local dev only)* | `{ eventId, eventType, payload }` | `200` `{ signature, rawJsonBody }` | — *(does NOT exist in prod; simulates Razorpay signing)* | — |
 
+---
+
+## 6. Flow 5: Redis Cart + Coupon + Server Repricing + Checkout
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Buyer as Customer
+    participant API as Express API
+    participant Redis as Redis Hash (cart:userId)
+    participant Mongo as MongoDB (products, inventories, coupons, orders)
+
+    Note over Buyer,Mongo: 1. Add to Cart (stores ONLY productId -> qty in Redis!)
+    Buyer->>API: POST /cart/items {productId, quantity: 1}
+    API->>Mongo: Verify Product active & Inventory.stock >= 1
+    API->>Redis: HSET cart:<userId> <productId> "1" + EXPIRE 30d
+    API->>Mongo: Re-fetch live prices & compute GST + Shipping
+    API-->>Buyer: 200 {items, pricing}
+
+    Note over Buyer,Mongo: 2. Preview Cart with Coupon
+    Buyer->>API: GET /cart?couponCode=WELCOME10
+    API->>Redis: HGETALL cart:<userId>
+    API->>Mongo: Fetch live Product prices + validate Coupon
+    API-->>Buyer: 200 {items, coupon: {discountPaise}, pricing: {subtotal, discount, tax, shipping, total}}
+
+    Note over Buyer,Mongo: 3. Checkout from Cart (Atomic Stock + Atomic Coupon + Clear Cart)
+    Buyer->>API: POST /orders/checkout (Idempotency-Key, {shippingAddress, couponCode})
+    API->>API: Check idempotency BEFORE reading cart!
+    API->>Redis: HGETALL cart:<userId>
+    API->>Mongo: ACID Transaction: reserveStock + claimCoupon ($inc usedCount) + INSERT Order
+    API->>Redis: DEL cart:<userId>
+    API-->>Buyer: 201 {order, replayed: false}
+```
+
+### Fields Changed in Flow 5
+
+| Step | Endpoint | Request | Response | Redis Changes | MongoDB Changes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Create Coupon** *(merchant)* | `POST /coupons` | `{ code, discountType, discountValue, usageLimit }` | `201` `{ coupon }` | — | `coupons`: new doc (`usedCount: 0`) |
+| **Add to Cart** | `POST /cart/items` | `{ productId, quantity }` | `200` `{ cart }` | `HSET cart:<uid> <pid> <qty>` (`TTL 30d`) | *(reads `products`, `inventories`)* |
+| **View / Reprice Cart** | `GET /cart?couponCode=...` | query `couponCode` | `200` `{ items, coupon, pricing }` | `HGETALL cart:<uid>` | *(reads live prices, stock, coupon)* |
+| **Checkout Cart** | `POST /orders/checkout` | `Idempotency-Key`, `{ shippingAddress, couponCode? }` | `201` `{ order, replayed }` | `DEL cart:<uid>` | `inventories`: `stock -qty`, `reserved +qty`; `coupons`: `usedCount +1`; `orders`: new `_id` |
+
+
