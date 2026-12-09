@@ -12,6 +12,7 @@ import { inventoryRoutes } from './modules/inventory/inventory.routes.js';
 import { orderRoutes } from './modules/order/order.routes.js';
 import { paymentRoutes } from './modules/payment/payment.routes.js';
 import { productRoutes } from './modules/product/product.routes.js';
+import { webhookRoutes } from './modules/webhook/webhook.routes.js';
 
 export function createApp(): Express {
   const app = express();
@@ -25,8 +26,15 @@ export function createApp(): Express {
     })
   );
 
-  // Body & cookie parsing with explicit size limit to prevent payload-flooding DoS
-  app.use(express.json({ limit: '100kb' }));
+  // Body & cookie parsing with explicit size limit + rawBody capture for webhook HMAC verification
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        (req as express.Request).rawBody = buf;
+      },
+    })
+  );
   app.use(cookieParser());
 
   // Attach correlation ID and structured HTTP logger before routes
@@ -40,6 +48,7 @@ export function createApp(): Express {
   app.use(`${env.API_PREFIX}/inventory`, inventoryRoutes);
   app.use(`${env.API_PREFIX}/orders`, orderRoutes);
   app.use(`${env.API_PREFIX}/payments`, paymentRoutes);
+  app.use(`${env.API_PREFIX}/webhooks`, webhookRoutes);
 
   // 404 + centralized error handler (must be registered last)
   app.use(notFoundHandler);

@@ -1,8 +1,9 @@
 import { logger } from '../config/logger.js';
 import { migration001PaymentsLedger } from './migrations/001_payments_ledger.js';
+import { migration002WebhooksOutbox } from './migrations/002_webhooks_outbox.js';
 import { pgPool } from './postgres.js';
 
-const migrations = [migration001PaymentsLedger];
+const migrations = [migration001PaymentsLedger, migration002WebhooksOutbox];
 
 export async function runPostgresMigrations() {
   await pgPool.query(`

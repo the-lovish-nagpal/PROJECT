@@ -5,12 +5,14 @@ import { logger } from './config/logger.js';
 import { connectMongo, disconnectMongo } from './database/mongo.js';
 import { connectPostgres, disconnectPostgres } from './database/postgres.js';
 import { connectRedis, disconnectRedis } from './database/redis.js';
+import { startOutboxDispatcher, stopOutboxDispatcher } from './events/outbox.service.js';
 
 let server: Server | undefined;
 let isShuttingDown = false;
 
 async function bootstrap() {
   await Promise.all([connectMongo(), connectPostgres(), connectRedis()]);
+  startOutboxDispatcher();
 
   const app = createApp();
   server = app.listen(env.PORT, () => {
@@ -37,6 +39,7 @@ async function shutdown(signal: string) {
       logger.info('HTTP server closed.');
     }
 
+    stopOutboxDispatcher();
     await Promise.allSettled([disconnectMongo(), disconnectPostgres(), disconnectRedis()]);
     clearTimeout(forceTimer);
     logger.info('Shutdown complete.');

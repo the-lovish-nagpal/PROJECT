@@ -13,6 +13,8 @@ erDiagram
     PRODUCTS_MONGO ||--o{ ORDERS_MONGO : "snapshot in items[]"
     ORDERS_MONGO ||--o{ PAYMENTS_PG : "linked by order_id"
     PAYMENTS_PG ||--o{ LEDGER_ENTRIES_PG : "2+ immutable rows (payment_id)"
+    PAYMENTS_PG ||--o{ OUTBOX_EVENTS_PG : "atomic events (aggregate_id)"
+    WEBHOOK_EVENTS_PG }o..|| PAYMENTS_PG : "triggers capture/fail"
 
     USERS_MONGO {
         ObjectId _id
@@ -51,6 +53,19 @@ erDiagram
         text account
         text entry_type
         int amount_paise
+    }
+    WEBHOOK_EVENTS_PG {
+        uuid id
+        text provider_event_id
+        text event_type
+        text status
+    }
+    OUTBOX_EVENTS_PG {
+        uuid id
+        text aggregate_id
+        text event_type
+        text status
+        int attempts
     }
 ```
 
@@ -177,3 +192,47 @@ sequenceDiagram
 | **3. Dev Sign** | `POST /payments/dev-signature` | `providerOrderId` | `200` `{ providerPaymentId, signature }` | — | — |
 | **4. Verify** | `POST /payments/verify` | `providerOrderId`, `providerPaymentId`, `signature` | `200` `{ payment, order }` | `inventories`: `reserved -qty`; `orders`: `status='paid'` | `payments`: `status='captured'`, `provider_payment_id`; `ledger_entries`: `+2` (`DEBIT` + `CREDIT`) |
 | **5. Refund** | `POST /payments/orders/:id/refund` | `reason` | `200` `{ payment, order }` | `orders`: `status='refunded'` | `payments`: `status='refunded'`; `ledger_entries`: `+2` reversing rows |
+
+---
+
+## 5. Flow 4: Inbound Webhook + Deduplication + Transactional Outbox
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant GW as Razorpay Server
+    participant API as Express (/webhooks/razorpay)
+    participant PG as PostgreSQL (webhook_events, payments, outbox_events)
+    participant Worker as Outbox Dispatcher (every 3s)
+    participant Mongo as MongoDB (orders & inventories)
+
+    Note over GW,Mongo: Case A — Browser closed before /verify, Webhook saves the order!
+    GW->>API: POST /webhooks/razorpay + Header: X-Webhook-Signature
+    API->>API: Verify HMAC on rawBody bytes (timingSafeEqual)
+    API->>PG: INSERT webhook_events ON CONFLICT (provider_event_id) DO NOTHING
+    Note right of PG: Duplicate eventId? Returns 200 {deduplicated: true} immediately!
+
+    API->>PG: BEGIN + SELECT payments FOR UPDATE
+    API->>PG: UPDATE payments status='captured' + INSERT 2 ledger_entries
+    API->>PG: INSERT outbox_events (status='pending', event_type='payment.captured')
+    API->>PG: COMMIT (Payment + Ledger + Outbox commit atomically!)
+    API->>Mongo: Transaction: inventories.reserved -1 & orders.status = 'paid'
+    API->>PG: UPDATE webhook_events SET status='processed'
+    API-->>GW: 200 {deduplicated: false, status: 'processed'}
+
+    Note over Worker,PG: Background Outbox Dispatcher
+    Worker->>PG: SELECT outbox_events WHERE status='pending' FOR UPDATE SKIP LOCKED
+    Worker->>Worker: Emit internal event (emails, merchant webhooks, analytics)
+    Worker->>PG: UPDATE outbox_events SET status='published', published_at=NOW()
+```
+
+### Fields Changed in Flow 4
+
+| Step | Endpoint | Request | Response | PostgreSQL Changes | MongoDB Changes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Webhook Capture** | `POST /webhooks/razorpay` *(public, real prod)* | Header `X-Webhook-Signature` + `{ eventId, eventType, payload }` | `200` `{ deduplicated, status }` | `webhook_events`: `received → processed`; `payments`: `captured`; `ledger_entries`: `+2`; `outbox_events`: `+1 pending` | `orders`: `status='paid'`; `inventories`: `reserved -qty` |
+| **Webhook Failed** | `POST /webhooks/razorpay` *(`payment.failed`)* | Same, with `eventType: 'payment.failed'` | `200` `{ status: 'processed' \| 'ignored' }` | `payments`: `created → failed` *(ignored if already `captured`!)*; `outbox_events`: `+1` | *(order stays `payment_pending` so customer can retry!)* |
+| **Duplicate Webhook** | `POST /webhooks/razorpay` *(same `eventId`)* | Same payload & signature | `200` `{ deduplicated: true }` | *(none — blocked by `UNIQUE provider_event_id`)* | *(none)* |
+| **Outbox Poll** | *(background every 3s)* | — | — | `outbox_events`: `status: 'pending' → 'published'`, `attempts +1`, `published_at` | *(none)* |
+| **Dev Sign Helper** | `POST /webhooks/dev-sign` *(local dev only)* | `{ eventId, eventType, payload }` | `200` `{ signature, rawJsonBody }` | — *(does NOT exist in prod; simulates Razorpay signing)* | — |
+
