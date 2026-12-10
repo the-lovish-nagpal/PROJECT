@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "@commerceflow/shared": "workspace:*",
+    "@socket.io/redis-adapter": "^8.3.0",
     "bcryptjs": "^3.0.3",
+    "bullmq": "^6.7.13",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
@@ -22,6 +24,7 @@
     "mongoose": "^9.13.2",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
+    "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

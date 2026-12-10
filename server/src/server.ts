@@ -1,21 +1,28 @@
-import type { Server } from 'node:http';
+import http, { Server } from 'node:http';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
+import { closeSocketServer, initSocketServer } from './config/socket.js';
 import { connectMongo, disconnectMongo } from './database/mongo.js';
 import { connectPostgres, disconnectPostgres } from './database/postgres.js';
 import { connectRedis, disconnectRedis } from './database/redis.js';
 import { startOutboxDispatcher, stopOutboxDispatcher } from './events/outbox.service.js';
+import { startWorkers, stopWorkers } from './jobs/workers.js';
 
 let server: Server | undefined;
 let isShuttingDown = false;
 
 async function bootstrap() {
   await Promise.all([connectMongo(), connectPostgres(), connectRedis()]);
-  startOutboxDispatcher();
 
   const app = createApp();
-  server = app.listen(env.PORT, () => {
+  server = http.createServer(app);
+
+  await initSocketServer(server);
+  startOutboxDispatcher();
+  startWorkers();
+
+  server.listen(env.PORT, () => {
     logger.info(`CommerceFlow API listening on http://localhost:${env.PORT}${env.API_PREFIX}`);
   });
 }
@@ -40,6 +47,7 @@ async function shutdown(signal: string) {
     }
 
     stopOutboxDispatcher();
+    await Promise.allSettled([stopWorkers(), closeSocketServer()]);
     await Promise.allSettled([disconnectMongo(), disconnectPostgres(), disconnectRedis()]);
     clearTimeout(forceTimer);
     logger.info('Shutdown complete.');

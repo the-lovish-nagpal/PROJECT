@@ -31,6 +31,7 @@ const envSchema = z.object({
     .string()
     .min(16)
     .default('dev_payment_hmac_secret_change_in_production'),
+  ORDER_PAYMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
 });
 
 const parsed = envSchema.safeParse(process.env);

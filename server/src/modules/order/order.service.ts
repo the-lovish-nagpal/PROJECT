@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { OrderStatus, UserRole } from '@commerceflow/shared';
 import mongoose from 'mongoose';
+import { emitOrderUpdate } from '../../config/socket.js';
+import { cancelOrderTimeout, scheduleOrderTimeout } from '../../jobs/queues.js';
 import { AppError } from '../../utils/api-error.js';
 import { cartService } from '../cart/cart.service.js';
 import { calculateOrderPricing } from '../cart/pricing.js';
@@ -113,6 +115,10 @@ async function executeOrderTransaction(params: {
 
       createdOrder = order;
     });
+
+    const orderId = createdOrder!._id.toString();
+    await scheduleOrderTimeout(orderId);
+    emitOrderUpdate(params.userId, { orderId, status: 'pending', reason: 'Order created' });
 
     return { order: createdOrder!, replayed: false };
   } finally {
@@ -245,7 +251,60 @@ export const orderService = {
         updatedOrder = order;
       });
 
+      if (nextStatus === 'cancelled') {
+        await cancelOrderTimeout(orderId);
+      }
+      emitOrderUpdate(updatedOrder!.userId.toString(), {
+        orderId,
+        status: nextStatus,
+        reason,
+      });
+
       return updatedOrder!;
+    } finally {
+      await session.endSession();
+    }
+  },
+
+  async expireUnpaidOrder(orderId: string): Promise<{ expired: boolean }> {
+    const session = await mongoose.startSession();
+    let expiredUserId: string | undefined;
+
+    try {
+      await session.withTransaction(async () => {
+        const order = await Order.findById(orderId).session(session);
+        if (!order) return;
+
+        // Idempotent guard: only expire orders still awaiting payment
+        if (order.status !== 'pending' && order.status !== 'payment_pending') {
+          return;
+        }
+
+        for (const item of order.items) {
+          await inventoryService.releaseStock(item.productId.toString(), item.quantity, session);
+        }
+
+        order.status = 'cancelled';
+        order.statusHistory.push({
+          status: 'cancelled',
+          timestamp: new Date(),
+          actor: 'system',
+          reason: 'Unpaid order expired automatically',
+        });
+
+        await order.save({ session });
+        expiredUserId = order.userId.toString();
+      });
+
+      if (expiredUserId) {
+        emitOrderUpdate(expiredUserId, {
+          orderId,
+          status: 'cancelled',
+          reason: 'Unpaid order expired automatically',
+        });
+        return { expired: true };
+      }
+      return { expired: false };
     } finally {
       await session.endSession();
     }
@@ -269,6 +328,11 @@ export const orderService = {
       reason: 'Payment initiated',
     });
     await order.save();
+    emitOrderUpdate(order.userId.toString(), {
+      orderId,
+      status: 'payment_pending',
+      reason: 'Payment initiated',
+    });
     return order;
   },
 
@@ -310,6 +374,13 @@ export const orderService = {
         updatedOrder = order;
       });
 
+      await cancelOrderTimeout(orderId);
+      emitOrderUpdate(updatedOrder!.userId.toString(), {
+        orderId,
+        status: 'paid',
+        reason: `Payment captured (${providerPaymentId})`,
+      });
+
       return updatedOrder!;
     } finally {
       await session.endSession();
@@ -334,6 +405,11 @@ export const orderService = {
       reason,
     });
     await order.save();
+    emitOrderUpdate(order.userId.toString(), {
+      orderId,
+      status: 'refunded',
+      reason,
+    });
     return order;
   },
 };

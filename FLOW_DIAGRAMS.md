@@ -279,4 +279,48 @@ sequenceDiagram
 | **View / Reprice Cart** | `GET /cart?couponCode=...` | query `couponCode` | `200` `{ items, coupon, pricing }` | `HGETALL cart:<uid>` | *(reads live prices, stock, coupon)* |
 | **Checkout Cart** | `POST /orders/checkout` | `Idempotency-Key`, `{ shippingAddress, couponCode? }` | `201` `{ order, replayed }` | `DEL cart:<uid>` | `inventories`: `stock -qty`, `reserved +qty`; `coupons`: `usedCount +1`; `orders`: new `_id` |
 
+---
+
+## 7. Flow 6: BullMQ Delayed Jobs & Socket.IO Realtime Tracking
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Buyer as Customer (Browser / Postman)
+    participant API as Express + Socket.IO
+    participant Redis as Redis (BullMQ Queues + Pub/Sub)
+    participant Worker as BullMQ Workers
+    participant Mongo as MongoDB (orders & inventories)
+
+    Note over Buyer,Mongo: 0. Connect WebSocket with JWT
+    Buyer->>API: WebSocket Connect (auth: { token: accessToken })
+    API->>API: Verify JWT -> socket.join("user:" + userId)
+
+    Note over Buyer,Mongo: 1. Place Order -> Schedules 60s Delayed Timeout Job
+    Buyer->>API: POST /orders/checkout
+    API->>Mongo: Reserve stock + create Order (status='pending')
+    API->>Redis: BullMQ ZADD bull:order-timeout:delayed (delay=60000ms)
+    API-->>Buyer: Emit 'order:updated' {status: 'pending'} to room user:<uid>
+
+    alt Customer DOES NOT PAY within 60s
+        Redis->>Worker: Timer fires -> delivers job {orderId}
+        Worker->>Mongo: Transaction: if still pending -> releaseStock + status='cancelled'
+        Worker-->>Buyer: Emit 'order:updated' {status: 'cancelled', reason: 'expired'}
+    else Customer PAYS in time (via /verify or /webhook)
+        API->>Mongo: Confirm stock + status='paid'
+        API->>Redis: Remove delayed job 'order-timeout-<orderId>'
+        API-->>Buyer: Emit 'order:updated' {status: 'paid'}
+        Note over API,Worker: Outbox Dispatcher -> eventBus -> BullMQ 'notifications' (3 retries)
+    end
+```
+
+### Fields Changed in Flow 6
+
+| Event | Trigger | Redis Changes | MongoDB Changes | Realtime Socket Event |
+| :--- | :--- | :--- | :--- | :--- |
+| **Order Created** | `POST /orders` or `/checkout` | Adds delayed job `order-timeout-<id>` (`ZSET`) | `orders`: `pending`, `inventories`: `reserved +qty` | `order:updated` (`pending`) |
+| **Order Paid** | `/verify` or `/razorpay` | Removes delayed timeout job; enqueues `notifications` job | `orders`: `paid`, `inventories`: `reserved -qty` | `order:updated` (`paid`) |
+| **60s Timeout Fires** | Unpaid after `ORDER_PAYMENT_TIMEOUT_MS` | Job moves `delayed → completed` (`removeOnComplete`) | `orders`: `cancelled`, `inventories`: `stock +qty, reserved -qty` | `order:updated` (`cancelled`) |
+
+
 
