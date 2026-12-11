@@ -4,6 +4,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { Redis } from 'ioredis';
 import jwt from 'jsonwebtoken';
 import { Server } from 'socket.io';
+import { redis } from '../database/redis.js';
 import { env } from './env.js';
 import { logger } from './logger.js';
 
@@ -14,9 +15,12 @@ interface AccessTokenPayload {
   type: 'access';
 }
 
+const ORDER_EVENTS_CHANNEL = 'cf:order:updated';
+
 let io: Server | undefined;
 let pubClient: Redis | undefined;
 let subClient: Redis | undefined;
+let eventSubClient: Redis | undefined;
 
 export async function initSocketServer(httpServer: HttpServer) {
   io = new Server(httpServer, {
@@ -26,10 +30,26 @@ export async function initSocketServer(httpServer: HttpServer) {
     },
   });
 
-  // Redis Pub/Sub adapter lets multiple Node instances broadcast to any user room
+  // Redis Pub/Sub adapter lets multiple API instances broadcast across rooms
   pubClient = new Redis(env.REDIS_URL);
   subClient = pubClient.duplicate();
   io.adapter(createAdapter(pubClient, subClient));
+
+  // Separate subscriber receives cross-process events from standalone worker.ts containers
+  eventSubClient = new Redis(env.REDIS_URL);
+  await eventSubClient.subscribe(ORDER_EVENTS_CHANNEL);
+  eventSubClient.on('message', (channel, message) => {
+    if (channel !== ORDER_EVENTS_CHANNEL || !io) return;
+    try {
+      const { userId, payload } = JSON.parse(message) as {
+        userId: string;
+        payload: Record<string, unknown>;
+      };
+      io.to(`user:${userId}`).emit('order:updated', payload);
+    } catch (err) {
+      logger.error({ err }, 'Failed to parse socket pubsub event');
+    }
+  });
 
   io.use((socket, next) => {
     const authHeader = socket.handshake.headers.authorization;
@@ -56,8 +76,7 @@ export async function initSocketServer(httpServer: HttpServer) {
 
   io.on('connection', (socket) => {
     const userId = socket.data.userId as string;
-    const room = `user:${userId}`;
-    void socket.join(room);
+    void socket.join(`user:${userId}`);
     logger.info({ userId, socketId: socket.id }, 'Socket client connected');
 
     socket.on('disconnect', () => {
@@ -72,11 +91,9 @@ export function emitOrderUpdate(
   userId: string,
   payload: { orderId: string; status: string; reason?: string }
 ) {
-  if (!io) return;
-  io.to(`user:${userId}`).emit('order:updated', {
-    ...payload,
-    timestamp: new Date().toISOString(),
-  });
+  if (redis.status !== 'ready') return;
+  const eventPayload = { ...payload, timestamp: new Date().toISOString() };
+  void redis.publish(ORDER_EVENTS_CHANNEL, JSON.stringify({ userId, payload: eventPayload }));
 }
 
 export async function closeSocketServer() {
@@ -87,7 +104,9 @@ export async function closeSocketServer() {
   await Promise.allSettled([
     pubClient?.quit(),
     subClient?.quit(),
+    eventSubClient?.quit(),
   ]);
   pubClient = undefined;
   subClient = undefined;
+  eventSubClient = undefined;
 }

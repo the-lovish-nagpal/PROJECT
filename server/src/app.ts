@@ -21,6 +21,9 @@ import { webhookRoutes } from './modules/webhook/webhook.routes.js';
 export function createApp(): Express {
   const app = express();
 
+  // Trust 1 proxy hop (Nginx/ALB) so req.ip & rate limits see real client IPs
+  app.set('trust proxy', 1);
+
   // Security headers and cross-origin rules
   app.use(helmet());
   app.use(

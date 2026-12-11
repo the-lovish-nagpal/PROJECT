@@ -32,6 +32,14 @@ const envSchema = z.object({
     .min(16)
     .default('dev_payment_hmac_secret_change_in_production'),
   ORDER_PAYMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  RUN_EMBEDDED_WORKERS: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 const parsed = envSchema.safeParse(process.env);

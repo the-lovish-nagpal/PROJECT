@@ -1,0 +1,26 @@
+# ---------- Stage 1: Build React + Vite static assets ----------
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+RUN corepack enable
+
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY shared/package.json ./shared/
+COPY server/package.json ./server/
+COPY client/package.json ./client/
+
+RUN pnpm install --frozen-lockfile
+
+COPY shared/ ./shared/
+COPY client/ ./client/
+
+RUN pnpm --filter @commerceflow/shared build && pnpm --filter @commerceflow/client build
+
+# ---------- Stage 2: Serve static SPA + reverse proxy with Nginx ----------
+FROM nginx:1.27-alpine AS runner
+
+COPY infra/nginx/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/client/dist /usr/share/nginx/html
+
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]

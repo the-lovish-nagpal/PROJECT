@@ -370,6 +370,29 @@ sequenceDiagram
     API-->>User: WebSocket 'order:updated' -> live banner + timeline refresh!
 ```
 
+---
+
+## 10. Flow 9: Production Deployment Topology (Nginx + Split API & Worker Containers)
+
+```mermaid
+flowchart TB
+    Browser["Browser (:8080)"] -->|"/ -> Static React SPA"| Nginx["Nginx Reverse Proxy (:80)"]
+    Nginx -->|"/api/* (X-Forwarded-For)"| API["API Container (server.js)<br/>RUN_EMBEDDED_WORKERS=false"]
+    Nginx -->|"/socket.io/* (Upgrade: websocket)"| API
+
+    API <--> Mongo["MongoDB (rs0)"]
+    API <--> PG["PostgreSQL 16"]
+    API <--> Redis["Redis 7 (Sessions, Cart, Rate Limit, Queues, Pub/Sub)"]
+
+    Worker["Worker Container (worker.js)<br/>Outbox Dispatcher + BullMQ Workers"] <--> Mongo
+    Worker <--> PG
+    Worker <--> Redis
+
+    Worker -->|"redis.publish('cf:order:updated')"| Redis
+    Redis -->|"Pub/Sub delivers to API room user:id"| API
+```
+
+
 
 
 

@@ -19,8 +19,12 @@ async function bootstrap() {
   server = http.createServer(app);
 
   await initSocketServer(server);
-  startOutboxDispatcher();
-  startWorkers();
+  if (env.RUN_EMBEDDED_WORKERS) {
+    startOutboxDispatcher();
+    startWorkers();
+  } else {
+    logger.info('Embedded workers disabled (running in split API-only mode)');
+  }
 
   server.listen(env.PORT, () => {
     logger.info(`CommerceFlow API listening on http://localhost:${env.PORT}${env.API_PREFIX}`);

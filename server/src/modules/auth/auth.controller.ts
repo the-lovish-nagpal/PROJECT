@@ -9,7 +9,7 @@ const REFRESH_COOKIE_NAME = 'cf_refresh_token';
 function setRefreshCookie(res: Response, token: string) {
   res.cookie(REFRESH_COOKIE_NAME, token, {
     httpOnly: true,
-    secure: env.NODE_ENV === 'production',
+    secure: env.COOKIE_SECURE,
     sameSite: 'lax',
     path: `${env.API_PREFIX}/auth`,
     maxAge: env.JWT_REFRESH_EXPIRES_SECONDS * 1000,
