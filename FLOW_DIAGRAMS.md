@@ -322,5 +322,23 @@ sequenceDiagram
 | **Order Paid** | `/verify` or `/razorpay` | Removes delayed timeout job; enqueues `notifications` job | `orders`: `paid`, `inventories`: `reserved -qty` | `order:updated` (`paid`) |
 | **60s Timeout Fires** | Unpaid after `ORDER_PAYMENT_TIMEOUT_MS` | Job moves `delayed → completed` (`removeOnComplete`) | `orders`: `cancelled`, `inventories`: `stock +qty, reserved -qty` | `order:updated` (`cancelled`) |
 
+---
+
+## 8. Flow 7: Request Security Pipeline & Redis Sliding-Window Rate Limiter
+
+```mermaid
+flowchart LR
+    Req["Incoming HTTP Request"] --> Helmet["helmet() + cors() + 100kb JSON limit"]
+    Helmet --> ReqId["requestIdMiddleware (UUID)"]
+    ReqId --> Sanitize["sanitizeInput (Block $, ., __proto__)"]
+    Sanitize -->|Prohibited key| Err400["400 BAD_REQUEST"]
+    Sanitize -->|Clean| HealthCheck{"Path = /health?"}
+    HealthCheck -->|Yes| Health["200 OK (Exempt from limit)"]
+    HealthCheck -->|No| RL["Redis Lua Sliding-Window ZSET"]
+    RL -->|ZCARD >= max| Err429["429 RATE_LIMITED + Retry-After"]
+    RL -->|Allowed| Route["Module Route -> validate() -> Controller -> Service"]
+```
+
+
 
 

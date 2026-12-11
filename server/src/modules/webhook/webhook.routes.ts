@@ -5,7 +5,7 @@ import { validate } from '../../middleware/validate.js';
 import { webhookController } from './webhook.controller.js';
 import { razorpayWebhookSchema } from './webhook.validation.js';
 
-const router = Router();
+const router: Router = Router();
 
 // Public server-to-server endpoint (verified via X-Webhook-Signature HMAC on raw body)
 router.post('/razorpay', validate(razorpayWebhookSchema), webhookController.razorpay);

@@ -9,7 +9,7 @@ import {
   updateCartItemSchema,
 } from './cart.validation.js';
 
-const router = Router();
+const router: Router = Router();
 
 router.use(authenticate);
 

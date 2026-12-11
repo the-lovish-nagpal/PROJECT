@@ -9,7 +9,7 @@ import {
   productIdSchema,
 } from './product.validation.js';
 
-const router = Router();
+const router: Router = Router();
 
 router.get('/', validate(listProductsSchema), productController.list);
 router.get('/:id', validate(productIdSchema), productController.getById);

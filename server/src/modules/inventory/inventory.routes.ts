@@ -7,7 +7,7 @@ import {
   stockAdjustmentSchema,
 } from './inventory.controller.js';
 
-const router = Router();
+const router: Router = Router();
 
 router.get('/:productId', validate(productIdParamSchema), inventoryController.getByProduct);
 router.post('/:productId/reserve', authenticate, validate(stockAdjustmentSchema), inventoryController.reserve);

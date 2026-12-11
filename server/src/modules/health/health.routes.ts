@@ -5,7 +5,7 @@ import { checkPostgresHealth } from '../../database/postgres.js';
 import { checkRedisHealth } from '../../database/redis.js';
 import { sendSuccess } from '../../utils/api-response.js';
 
-const router = Router();
+const router: Router = Router();
 
 // Liveness probe: is the Express process responsive?
 router.get('/', (req: Request, res: Response) => {

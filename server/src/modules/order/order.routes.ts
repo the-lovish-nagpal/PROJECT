@@ -10,7 +10,7 @@ import {
   updateOrderStatusSchema,
 } from './order.validation.js';
 
-const router = Router();
+const router: Router = Router();
 
 router.use(authenticate);
 

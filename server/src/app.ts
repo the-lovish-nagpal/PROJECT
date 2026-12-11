@@ -4,8 +4,10 @@ import express, { Express } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { apiRateLimiter } from './middleware/rate-limit.js';
 import { requestIdMiddleware } from './middleware/request-id.js';
 import { requestLoggerMiddleware } from './middleware/request-logger.js';
+import { sanitizeInput } from './middleware/sanitize.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { cartRoutes } from './modules/cart/cart.routes.js';
 import { couponRoutes } from './modules/coupon/coupon.routes.js';
@@ -39,12 +41,16 @@ export function createApp(): Express {
   );
   app.use(cookieParser());
 
-  // Attach correlation ID and structured HTTP logger before routes
+  // Attach correlation ID, structured logger, and NoSQL-injection sanitizer
   app.use(requestIdMiddleware);
   app.use(requestLoggerMiddleware);
+  app.use(sanitizeInput);
+
+  // Health probes stay exempt from API rate limiting
+  app.use(`${env.API_PREFIX}/health`, healthRoutes);
+  app.use(env.API_PREFIX, apiRateLimiter);
 
   // Mount module routes
-  app.use(`${env.API_PREFIX}/health`, healthRoutes);
   app.use(`${env.API_PREFIX}/auth`, authRoutes);
   app.use(`${env.API_PREFIX}/products`, productRoutes);
   app.use(`${env.API_PREFIX}/inventory`, inventoryRoutes);

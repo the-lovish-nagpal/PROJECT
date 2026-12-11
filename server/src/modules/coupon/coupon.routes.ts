@@ -5,7 +5,7 @@ import { validate } from '../../middleware/validate.js';
 import { couponController } from './coupon.controller.js';
 import { createCouponSchema } from './coupon.validation.js';
 
-const router = Router();
+const router: Router = Router();
 
 router.use(authenticate, authorize('merchant', 'admin'));
 
