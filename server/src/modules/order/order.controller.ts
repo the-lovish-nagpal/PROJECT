@@ -34,6 +34,11 @@ export const orderController = {
     sendSuccess(res, { orders });
   },
 
+  async listAll(_req: Request, res: Response) {
+    const orders = await orderService.getAllOrders();
+    sendSuccess(res, { orders });
+  },
+
   async getById(req: Request, res: Response) {
     const order = await orderService.getOrderById(
       String(req.params.id),

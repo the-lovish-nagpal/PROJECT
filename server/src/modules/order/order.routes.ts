@@ -17,6 +17,7 @@ router.use(authenticate);
 router.post('/', validate(createOrderSchema), orderController.create);
 router.post('/checkout', validate(checkoutFromCartSchema), orderController.checkoutFromCart);
 router.get('/', orderController.listMine);
+router.get('/all', authorize('merchant', 'admin', 'support'), orderController.listAll);
 router.get('/:id', validate(orderIdParamSchema), orderController.getById);
 router.post('/:id/cancel', validate(orderIdParamSchema), orderController.cancel);
 router.patch(

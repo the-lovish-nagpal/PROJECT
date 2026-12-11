@@ -339,6 +339,38 @@ flowchart LR
     RL -->|Allowed| Route["Module Route -> validate() -> Controller -> Service"]
 ```
 
+---
+
+## 9. Flow 8: React Frontend (`client/`) — RAM Token, Single-Flight Refresh & Checkout UI
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Browser (React :5173)
+    participant Vite as Vite Proxy
+    participant API as Express API (:5000)
+
+    Note over User,API: 1. Page Reload / New Tab -> Silent Cookie Restore
+    User->>Vite: POST /api/v1/auth/refresh (HttpOnly cf_refresh_token auto-sent)
+    Vite->>API: Proxies same-origin request + cookie
+    API-->>User: 200 {accessToken} (stored ONLY in JS RAM, never localStorage!)
+    User->>API: GET /api/v1/auth/me (Bearer accessToken)
+
+    Note over User,API: 2. 1-Hour Expiry -> Single-Flight 401 Interceptor
+    User->>API: 3 parallel requests fail with 401
+    API-->>User: 401 UNAUTHORIZED
+    Note right of User: refreshPromise lock ensures ONLY ONE /auth/refresh fires!
+    User->>API: POST /auth/refresh (rotates Redis jti once)
+    API-->>User: 200 {new accessToken}
+    User->>API: Automatically retries all 3 queued requests!
+
+    Note over User,API: 3. Checkout Wizard -> Socket.IO Live Updates
+    User->>API: POST /orders/checkout (Idempotency-Key in useRef)
+    User->>API: POST /payments/initiate -> /dev-signature -> /verify (or /webhooks/razorpay)
+    API-->>User: WebSocket 'order:updated' -> live banner + timeline refresh!
+```
+
+
 
 
 

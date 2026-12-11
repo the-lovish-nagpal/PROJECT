@@ -6,7 +6,11 @@
     "rootDir": "./src",
     "outDir": "./dist",
     "moduleResolution": "bundler",
-    "module": "ESNext"
+    "module": "ESNext",
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "types": ["vite/client"]
   },
   "include": ["src/**/*"]
 }

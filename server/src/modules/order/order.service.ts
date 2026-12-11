@@ -177,6 +177,10 @@ export const orderService = {
     return Order.find({ userId }).sort({ createdAt: -1 }).lean();
   },
 
+  async getAllOrders() {
+    return Order.find().sort({ createdAt: -1 }).limit(50).lean();
+  },
+
   async getOrderById(orderId: string, requesterId: string, requesterRole: UserRole) {
     const order = await Order.findById(orderId).lean();
     if (!order) {
