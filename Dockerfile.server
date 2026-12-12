@@ -15,11 +15,11 @@ COPY shared/ ./shared/
 COPY server/ ./server/
 
 RUN pnpm --filter @commerceflow/shared build && pnpm --filter @commerceflow/server build
-RUN pnpm --filter @commerceflow/server --prod deploy /app/prod-server
-RUN rm -rf /app/prod-server/dist && \
+RUN pnpm --filter @commerceflow/server --prod deploy /app/prod-server && \
+    rm -rf /app/prod-server/dist && \
     cp -r /app/server/dist /app/prod-server/dist && \
+    rm -rf /app/prod-server/node_modules/@commerceflow/shared && \
     mkdir -p /app/prod-server/node_modules/@commerceflow/shared && \
-    rm -rf /app/prod-server/node_modules/@commerceflow/shared/dist && \
     cp -r /app/shared/dist /app/prod-server/node_modules/@commerceflow/shared/dist && \
     cp /app/shared/package.json /app/prod-server/node_modules/@commerceflow/shared/package.json
 

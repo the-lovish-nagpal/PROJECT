@@ -1,3 +1,5 @@
+name: commerceflow-prod
+
 services:
   mongodb:
     image: mongo:7
